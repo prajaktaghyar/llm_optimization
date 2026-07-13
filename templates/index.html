@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>KV Cache Benchmark</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
+
+    :root {
+      --bg:        #0b0e14;
+      --surface:   #111720;
+      --border:    #1e2a3a;
+      --text:      #dce8f8;
+      --muted:     #5a7290;
+      --cached:    #38d9a9;
+      --uncached:  #f77f6e;
+      --neutral:   #5b9cf5;
+      --badge-bg:  #0f2a1e;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'IBM Plex Sans', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    header {
+      border-bottom: 1px solid var(--border);
+      padding: 1.25rem 2rem;
+      display: flex;
+      align-items: baseline;
+      gap: 1rem;
+    }
+    header h1 {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 1rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+    }
+    header span { font-size: 0.78rem; color: var(--muted); }
+
+    main { max-width: 860px; margin: 0 auto; padding: 2rem 1.5rem 4rem; }
+
+    .input-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.25rem;
+      margin-bottom: 2rem;
+    }
+    .input-panel > label {
+      display: block;
+      font-size: 0.72rem;
+      font-family: 'IBM Plex Mono', monospace;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      text-transform: uppercase;
+      margin-bottom: 0.4rem;
+    }
+    textarea {
+      width: 100%;
+      min-height: 80px;
+      padding: 0.7rem 0.85rem;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      font-family: 'IBM Plex Sans', sans-serif;
+      font-size: 0.92rem;
+      resize: vertical;
+    }
+    textarea:focus { outline: 1px solid var(--neutral); }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-top: 1rem;
+      align-items: flex-end;
+    }
+    .ctrl { display: flex; flex-direction: column; gap: 0.3rem; }
+    .ctrl label {
+      font-size: 0.72rem;
+      font-family: 'IBM Plex Mono', monospace;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+    .ctrl input[type="number"] {
+      width: 90px;
+      padding: 0.45rem 0.6rem;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 0.88rem;
+    }
+    .ctrl input:focus { outline: 1px solid var(--neutral); }
+
+    .btn-run {
+      padding: 0.6rem 1.5rem;
+      background: var(--neutral);
+      color: #fff;
+      border: none;
+      border-radius: 7px;
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      letter-spacing: 0.04em;
+      transition: opacity 0.15s;
+      align-self: flex-end;
+    }
+    .btn-run:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-run:hover:not(:disabled) { opacity: 0.85; }
+
+    .status {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-bottom: 1.5rem;
+      min-height: 1.2rem;
+    }
+
+    .analysis { display: none; }
+    .analysis.visible { display: block; }
+
+    /* SPEEDUP BANNER */
+    .speedup-banner {
+      text-align: center;
+      padding: 1.5rem;
+      margin-bottom: 1.5rem;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .speedup-banner .label {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 0.4rem;
+    }
+    .speedup-banner .value {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 2.6rem;
+      font-weight: 600;
+      color: var(--cached);
+      line-height: 1;
+    }
+    .speedup-banner .sub {
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-top: 0.4rem;
+    }
+
+    /* SIDE BY SIDE CARDS */
+    .compare {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1rem;
+      margin-bottom: 1rem;
+    }
+    @media (max-width: 560px) { .compare { grid-template-columns: 1fr; } }
+
+    .card {
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      overflow: hidden;
+    }
+    .card-header {
+      padding: 0.75rem 1rem;
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      border-bottom: 1px solid var(--border);
+    }
+    .dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+    .dot.cached   { background: var(--cached); }
+    .dot.uncached { background: var(--uncached); }
+    .card-header .name { font-family: 'IBM Plex Mono', monospace; font-size: 0.82rem; font-weight: 600; }
+    .card-header .name.cached   { color: var(--cached); }
+    .card-header .name.uncached { color: var(--uncached); }
+
+    .metrics { padding: 0.85rem 1rem; display: flex; flex-direction: column; gap: 0.55rem; }
+    .metric-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 0.85rem;
+    }
+    .metric-row .mkey { color: var(--muted); }
+    .metric-row .mval { font-family: 'IBM Plex Mono', monospace; font-weight: 600; color: var(--text); }
+    .metric-row .mval.better { color: var(--cached); }
+    .metric-row .mval.worse  { color: var(--uncached); }
+
+    /* BAR CHARTS */
+    .bar-section {
+      margin-bottom: 1rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.1rem 1.25rem;
+    }
+    .bar-title {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--muted);
+      margin-bottom: 1rem;
+    }
+    .bar-group { margin-bottom: 0.85rem; }
+    .bar-group:last-child { margin-bottom: 0; }
+    .bar-label { display: flex; justify-content: space-between; font-size: 0.78rem; margin-bottom: 0.3rem; }
+    .bar-label .bl-name { color: var(--muted); }
+    .bar-label .bl-val  { font-family: 'IBM Plex Mono', monospace; font-weight: 600; }
+    .bar-track { height: 7px; background: var(--border); border-radius: 4px; overflow: hidden; }
+    .bar-fill {
+      height: 100%;
+      border-radius: 4px;
+      transition: width 0.6s cubic-bezier(.22,.68,0,1.2);
+    }
+    .bar-fill.cached   { background: var(--cached); }
+    .bar-fill.uncached { background: var(--uncached); }
+
+    /* VERDICT */
+    .verdict {
+      background: var(--badge-bg);
+      border: 1px solid #1a4030;
+      border-radius: 10px;
+      padding: 1rem 1.25rem;
+      font-size: 0.88rem;
+      color: var(--cached);
+      font-family: 'IBM Plex Mono', monospace;
+      line-height: 1.7;
+    }
+
+    .err-msg { color: #f08080; font-size: 0.85rem; font-family: 'IBM Plex Mono', monospace; }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spinner {
+      display: inline-block;
+      width: 12px; height: 12px;
+      border: 2px solid var(--border);
+      border-top-color: var(--neutral);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      vertical-align: middle;
+      margin-right: 0.4rem;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>KV Cache Benchmark</h1>
+    <span>cached vs uncached inference analysis</span>
+  </header>
+
+  <main>
+    <div class="input-panel">
+      <label for="prompt">Prompt</label>
+      <textarea id="prompt">What is a KV cache in large language models?</textarea>
+      <div class="controls">
+        <div class="ctrl">
+          <label for="max_new">Max tokens</label>
+          <input id="max_new" type="number" min="1" max="200" value="32" />
+        </div>
+        <div class="ctrl">
+          <label for="temperature">Temperature</label>
+          <input id="temperature" type="number" min="0.1" max="2" step="0.1" value="1" />
+        </div>
+        <div class="ctrl">
+          <label for="top_k">Top-k</label>
+          <input id="top_k" type="number" min="1" value="50" />
+        </div>
+        <button class="btn-run" id="btn-bench" type="button">Run Benchmark</button>
+      </div>
+    </div>
+
+    <div class="status" id="status"></div>
+    <div id="error" style="margin-bottom:1rem;"></div>
+
+    <div class="analysis" id="analysis">
+
+      <div class="speedup-banner">
+        <div class="label">Cache Speedup</div>
+        <div class="value" id="speedup-val">—</div>
+        <div class="sub" id="speedup-sub"></div>
+      </div>
+
+      <div class="compare">
+        <div class="card">
+          <div class="card-header">
+            <div class="dot cached"></div>
+            <div class="name cached">With KV Cache</div>
+          </div>
+          <div class="metrics" id="cached-metrics"></div>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <div class="dot uncached"></div>
+            <div class="name uncached">Without KV Cache</div>
+          </div>
+          <div class="metrics" id="uncached-metrics"></div>
+        </div>
+      </div>
+
+      <div class="bar-section">
+        <div class="bar-title">Time (ms) — lower is better</div>
+        <div class="bar-group">
+          <div class="bar-label">
+            <span class="bl-name">With cache</span>
+            <span class="bl-val" id="bar-time-cached-lbl" style="color:var(--cached)"></span>
+          </div>
+          <div class="bar-track"><div class="bar-fill cached" id="bar-time-cached" style="width:0%"></div></div>
+        </div>
+        <div class="bar-group">
+          <div class="bar-label">
+            <span class="bl-name">Without cache</span>
+            <span class="bl-val" id="bar-time-uncached-lbl" style="color:var(--uncached)"></span>
+          </div>
+          <div class="bar-track"><div class="bar-fill uncached" id="bar-time-uncached" style="width:0%"></div></div>
+        </div>
+      </div>
+
+      <div class="bar-section">
+        <div class="bar-title">Tokens / sec — higher is better</div>
+        <div class="bar-group">
+          <div class="bar-label">
+            <span class="bl-name">With cache</span>
+            <span class="bl-val" id="bar-tps-cached-lbl" style="color:var(--cached)"></span>
+          </div>
+          <div class="bar-track"><div class="bar-fill cached" id="bar-tps-cached" style="width:0%"></div></div>
+        </div>
+        <div class="bar-group">
+          <div class="bar-label">
+            <span class="bl-name">Without cache</span>
+            <span class="bl-val" id="bar-tps-uncached-lbl" style="color:var(--uncached)"></span>
+          </div>
+          <div class="bar-track"><div class="bar-fill uncached" id="bar-tps-uncached" style="width:0%"></div></div>
+        </div>
+      </div>
+
+      <div class="verdict" id="verdict"></div>
+    </div>
+  </main>
+
+  <script>
+    const $ = id => document.getElementById(id);
+
+    // ─── KEY FIX: each card receives its OWN metrics object and the OTHER's
+    //     for comparison. We always read from `mine` directly — no isCache toggle.
+    function renderCard(containerId, mine, other) {
+      const ROWS = [
+        { key: 'Time (ms)',       field: 'Time (ms)',        higherBetter: false },
+        { key: 'Tokens / sec',    field: 'Tokens/sec',       higherBetter: true  },
+        { key: 'Prompt tokens',   field: 'Prompt tokens',    higherBetter: null  },
+        { key: 'Generated',       field: 'Generated tokens', higherBetter: null  },
+        { key: 'Cache size (KB)', field: 'Cache size (KB)',  higherBetter: null  },
+        { key: 'FLOPs saved (%)', field: 'FLOPs saved (%)',  higherBetter: true  },
+      ];
+
+      const container = $(containerId);
+      container.innerHTML = '';
+
+      for (const { key, field, higherBetter } of ROWS) {
+        const myVal    = mine[field];
+        const otherVal = other[field];
+        const mNum     = parseFloat(myVal);
+        const oNum     = parseFloat(otherVal);
+
+        let cls = '';
+        if (higherBetter !== null && !isNaN(mNum) && !isNaN(oNum) && mNum !== oNum) {
+          const isBetter = higherBetter ? mNum > oNum : mNum < oNum;
+          cls = isBetter ? 'better' : 'worse';
+        }
+
+        container.innerHTML += `
+          <div class="metric-row">
+            <span class="mkey">${key}</span>
+            <span class="mval ${cls}">${myVal ?? '—'}</span>
+          </div>`;
+      }
+    }
+
+    function setBar(fillId, lblId, value, maxVal, unit) {
+      const pct = maxVal > 0 ? Math.min((value / maxVal) * 100, 100) : 0;
+      $(fillId).style.width = pct + '%';
+      $(lblId).textContent  = value + ' ' + unit;
+    }
+
+    async function runBenchmark() {
+      const prompt = $('prompt').value.trim();
+      if (!prompt) {
+        $('error').innerHTML = '<span class="err-msg">Enter a prompt first.</span>';
+        return;
+      }
+
+      $('error').innerHTML = '';
+      $('analysis').classList.remove('visible');
+      $('status').innerHTML = '<span class="spinner"></span> Running benchmark (cached + uncached)…';
+      $('btn-bench').disabled = true;
+
+      try {
+        const res = await fetch('/api/benchmark', {
+          method:  'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body:    JSON.stringify({
+            prompt,
+            max_new_tokens: +$('max_new').value,
+            temperature:    +$('temperature').value,
+            top_k:          +$('top_k').value,
+          }),
+        });
+
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(d.error || res.statusText);
+
+        $('status').textContent = '';
+        render(d);
+      } catch (e) {
+        $('status').textContent = '';
+        $('error').innerHTML = `<span class="err-msg">Error: ${e.message}</span>`;
+      } finally {
+        $('btn-bench').disabled = false;
+      }
+    }
+
+    function render(d) {
+      const c  = d.cached;    // cached metrics object
+      const u  = d.uncached;  // uncached metrics object
+      const sr = d.speedup_ratio;
+      const fp = d.flops_reduction;
+
+      // Speedup banner
+      $('speedup-val').textContent = sr ? sr.toFixed(2) + '×' : '—';
+      $('speedup-sub').textContent = sr
+        ? `Cache is ${sr.toFixed(2)}× faster — ${fp}% fewer FLOPs`
+        : 'No speedup data';
+
+      // ─── Cards: pass each card its OWN object first, other second ───
+      renderCard('cached-metrics',   c, u);  // cached card  → reads c
+      renderCard('uncached-metrics', u, c);  // uncached card → reads u
+
+      // Time bars (lower = longer bar is bad, so uncached bar will be wider)
+      const maxTime = Math.max(c['Time (ms)'], u['Time (ms)']);
+      setBar('bar-time-cached',   'bar-time-cached-lbl',   c['Time (ms)'], maxTime, 'ms');
+      setBar('bar-time-uncached', 'bar-time-uncached-lbl', u['Time (ms)'], maxTime, 'ms');
+
+      // TPS bars
+      const maxTps = Math.max(c['Tokens/sec'], u['Tokens/sec']);
+      setBar('bar-tps-cached',   'bar-tps-cached-lbl',   c['Tokens/sec'], maxTps, 'tok/s');
+      setBar('bar-tps-uncached', 'bar-tps-uncached-lbl', u['Tokens/sec'], maxTps, 'tok/s');
+
+      // Verdict
+      const timeDiff = (u['Time (ms)'] - c['Time (ms)']).toFixed(1);
+      const faster   = c['Time (ms)'] < u['Time (ms)'];
+      $('verdict').innerHTML = faster
+        ? `✦ KV cache completed in <strong>${c['Time (ms)']} ms</strong> vs <strong>${u['Time (ms)']} ms</strong> uncached — <strong>${timeDiff} ms</strong> saved.<br>
+           ✦ Throughput: <strong>${c['Tokens/sec']} tok/s</strong> (cached) vs <strong>${u['Tokens/sec']} tok/s</strong> (uncached).<br>
+           ✦ FLOPs reduced by <strong>${fp}%</strong> — KV states are reused instead of recomputed each step.`
+        : `✦ Cached: ${c['Time (ms)']} ms &nbsp;|&nbsp; Uncached: ${u['Time (ms)']} ms<br>
+           ✦ FLOPs saved: ${fp}%`;
+
+      $('analysis').classList.add('visible');
+    }
+
+    $('btn-bench').addEventListener('click', runBenchmark);
+  </script>
+</body>
+</html>
